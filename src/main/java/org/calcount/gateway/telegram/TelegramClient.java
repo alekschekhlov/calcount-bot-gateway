@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.calcount.gateway.GatewayProperties;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -24,6 +25,7 @@ import tools.jackson.databind.JsonNode;
 public class TelegramClient {
 
     private static final int POLL_SLACK_SECONDS = 10;
+    private static final tools.jackson.databind.json.JsonMapper MAPPER = tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final RestClient client;
     private final String token;
@@ -143,10 +145,11 @@ public class TelegramClient {
 
     private JsonNode post(RestClient http, String method, Map<String, Object> body) {
         try {
+            // Serialized here so the request has a Content-Length instead of being sent chunked.
             JsonNode response = http.post().uri(uri -> uri.pathSegment("bot" + token, method).build())
-                    .body(body).retrieve().body(JsonNode.class);
-            return response == null ? tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode()
-                    : response;
+                    .contentType(MediaType.APPLICATION_JSON).body(MAPPER.writeValueAsBytes(body))
+                    .retrieve().body(JsonNode.class);
+            return response == null ? MAPPER.createObjectNode() : response;
         } catch (ResourceAccessException | HttpServerErrorException e) {
             throw new TelegramUnavailableException("Telegram " + method + " did not answer", e);
         } catch (HttpClientErrorException e) {

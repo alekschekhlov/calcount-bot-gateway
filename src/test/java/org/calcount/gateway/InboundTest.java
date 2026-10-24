@@ -56,6 +56,17 @@ class InboundTest extends GatewayTestBase {
     }
 
     @Test
+    void callsToTelegramCarryAContentLengthAndAreNotChunked() {
+        webhook(Updates.text(16, "/help"));
+        org.awaitility.Awaitility.await().atMost(WAIT).until(() -> !sentMessages().isEmpty());
+
+        var request = sentMessages().get(0);
+        assertThat(request.getHeader("Content-Length")).isNotNull();
+        assertThat(request.getHeader("Transfer-Encoding")).isNull();
+        assertThat(request.getHeader("Content-Type")).startsWith("application/json");
+    }
+
+    @Test
     void theRequestIsKeyedByTheUserAndCarriesItsHeaders() {
         webhook(Updates.text(12, "banana"));
         UUID id = RequestIds.forMessage("telegram", "777", "12");

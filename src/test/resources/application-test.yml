@@ -1,0 +1,4 @@
+gateway:
+  telegram:
+    bot-token: TESTTOKEN
+    webhook-secret: test-secret

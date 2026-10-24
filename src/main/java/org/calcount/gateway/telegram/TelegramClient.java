@@ -1,0 +1,159 @@
+package org.calcount.gateway.telegram;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.calcount.gateway.GatewayProperties;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The Telegram Bot API over RestClient: the few methods the bot needs, no library. Telegram has no
+ * idempotency key, so duplicates are contained in the callers (see ResultSender).
+ */
+@Component
+public class TelegramClient {
+
+    private static final int POLL_SLACK_SECONDS = 10;
+
+    private final RestClient client;
+    private final String token;
+    private final RestClient longPollClient;
+
+    TelegramClient(GatewayProperties properties) {
+        var telegram = properties.telegram();
+        this.token = telegram.botToken();
+        this.client = build(telegram.baseUrl(), Duration.ofSeconds(10));
+        this.longPollClient = build(telegram.baseUrl(), Duration.ofSeconds(30 + POLL_SLACK_SECONDS));
+    }
+
+    private static RestClient build(String baseUrl, Duration readTimeout) {
+        HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(3)).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(readTimeout);
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+    }
+
+    public void sendChatAction(long chatId, String action) {
+        call("sendChatAction", Map.of("chat_id", chatId, "action", action));
+    }
+
+    /** Returns the id of the sent message. */
+    public long sendMessage(OutgoingMessage message) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("chat_id", message.chatId());
+        body.put("text", message.text());
+        if (message.replyToMessageId() != null) {
+            body.put("reply_parameters", Map.of("message_id", message.replyToMessageId(),
+                    "allow_sending_without_reply", true));
+        }
+        markup(body, message.keyboard(), message.forceReply());
+        JsonNode response = call("sendMessage", body);
+        return response.path("result").path("message_id").asLong();
+    }
+
+    public void editMessageText(long chatId, long messageId, String text, Keyboard keyboard) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("chat_id", chatId);
+        body.put("message_id", messageId);
+        body.put("text", text);
+        markup(body, keyboard, false);
+        call("editMessageText", body);
+    }
+
+    public void answerCallbackQuery(String callbackQueryId, String text) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("callback_query_id", callbackQueryId);
+        if (text != null) {
+            body.put("text", text);
+        }
+        call("answerCallbackQuery", body);
+    }
+
+    /** The bytes of a file the user sent (a photo), or empty when Telegram does not have it. */
+    public Optional<byte[]> downloadFile(String fileId) {
+        JsonNode file = call("getFile", Map.of("file_id", fileId));
+        String path = file.path("result").path("file_path").asString("");
+        if (path.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            // file_path is "photos/file_1.jpg": build it from segments so the slash is kept, not encoded.
+            byte[] bytes = client.get().uri(uri -> {
+                uri.pathSegment("file", "bot" + token);
+                for (String segment : path.split("/")) {
+                    uri.pathSegment(segment);
+                }
+                return uri.build();
+            }).retrieve().body(byte[].class);
+            return Optional.ofNullable(bytes);
+        } catch (ResourceAccessException | HttpServerErrorException e) {
+            throw new TelegramUnavailableException("Could not download the file", e);
+        } catch (HttpClientErrorException e) {
+            if (e.getStatusCode().value() == 429) {
+                throw new TelegramUnavailableException("Telegram asked to slow down", e);
+            }
+            return Optional.empty();
+        }
+    }
+
+    public void setWebhook(String url, String secret) {
+        call("setWebhook", Map.of("url", url, "secret_token", secret,
+                "allowed_updates", List.of("message", "callback_query")));
+    }
+
+    public void deleteWebhook() {
+        call("deleteWebhook", Map.of("drop_pending_updates", false));
+    }
+
+    /** Long polling, for the local profile: waits up to timeoutSeconds for new updates. */
+    public List<JsonNode> getUpdates(long offset, int timeoutSeconds) {
+        JsonNode response = post(longPollClient, "getUpdates", Map.of("offset", offset, "timeout", timeoutSeconds,
+                "allowed_updates", List.of("message", "callback_query")));
+        List<JsonNode> updates = new ArrayList<>();
+        response.path("result").forEach(updates::add);
+        return updates;
+    }
+
+    private static void markup(Map<String, Object> body, Keyboard keyboard, boolean forceReply) {
+        if (keyboard != null) {
+            List<List<Map<String, String>>> rows = new ArrayList<>();
+            for (List<Keyboard.Button> row : keyboard.rows()) {
+                rows.add(row.stream().map(b -> Map.of("text", b.text(), "callback_data", b.callbackData())).toList());
+            }
+            body.put("reply_markup", Map.of("inline_keyboard", rows));
+        } else if (forceReply) {
+            body.put("reply_markup", Map.of("force_reply", true));
+        }
+    }
+
+    private JsonNode call(String method, Map<String, Object> body) {
+        return post(client, method, body);
+    }
+
+    private JsonNode post(RestClient http, String method, Map<String, Object> body) {
+        try {
+            JsonNode response = http.post().uri(uri -> uri.pathSegment("bot" + token, method).build())
+                    .body(body).retrieve().body(JsonNode.class);
+            return response == null ? tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode()
+                    : response;
+        } catch (ResourceAccessException | HttpServerErrorException e) {
+            throw new TelegramUnavailableException("Telegram " + method + " did not answer", e);
+        } catch (HttpClientErrorException e) {
+            if (e.getStatusCode().value() == 429) {
+                throw new TelegramUnavailableException("Telegram asked to slow down on " + method, e);
+            }
+            throw new TelegramRejectedException("Telegram refused " + method + ": " + e.getStatusCode(), e);
+        }
+    }
+}

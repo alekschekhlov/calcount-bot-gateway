@@ -91,19 +91,19 @@ class InboundTest extends GatewayTestBase {
     }
 
     @Test
-    void aLanguageTheBotDoesNotSpeakStartsAsRussian() {
+    void aLanguageTheBotDoesNotSpeakIsLeftOut() {
         webhook(Updates.text(14, "banana", "de"));
         published(14);
 
-        assertThat(body(identityCalls().get(0)).get("language").asString()).isEqualTo("ru");
+        assertThat(body(identityCalls().get(0)).path("language").isNull()).isTrue();
     }
 
     @Test
-    void aMessageWithNoLanguageStartsAsRussian() {
+    void aMessageWithNoLanguageIsLeftOut() {
         webhook(Updates.text(15, "banana", null));
         published(15);
 
-        assertThat(body(identityCalls().get(0)).get("language").asString()).isEqualTo("ru");
+        assertThat(body(identityCalls().get(0)).path("language").isNull()).isTrue();
     }
 
     @Test

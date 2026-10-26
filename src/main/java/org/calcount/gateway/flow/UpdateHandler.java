@@ -40,7 +40,6 @@ public class UpdateHandler {
 
     private static final Logger log = LoggerFactory.getLogger(UpdateHandler.class);
     private static final Set<String> LANGUAGES = Set.of("ru", "es", "en");
-    private static final String DEFAULT_LANGUAGE = "ru";
 
     private final FoodServiceClient food;
     private final TelegramClient telegram;
@@ -127,14 +126,15 @@ public class UpdateHandler {
 
     /**
      * Maps a Telegram {@code language_code} to a bot language: "es-ES" gives es; null or a language the
-     * bot does not speak (anything but ru, es, en) gives ru, the default.
+     * bot does not speak (anything but ru, es, en) gives null: the user is then created with no language,
+     * which food-service reads as English.
      */
     static String supportedLanguage(String languageCode) {
         if (languageCode == null) {
-            return DEFAULT_LANGUAGE;
+            return null;
         }
         String base = languageCode.toLowerCase(Locale.ROOT).split("[-_]")[0];
-        return LANGUAGES.contains(base) ? base : DEFAULT_LANGUAGE;
+        return LANGUAGES.contains(base) ? base : null;
     }
 
     /**
@@ -202,7 +202,7 @@ public class UpdateHandler {
         log.warn("Answering with '{}' after: {}", key, cause.getMessage());
         try {
             telegram.sendMessage(OutgoingMessage.text(chatId,
-                    messages.get(supportedLanguage(language), key), messageId));
+                    messages.get(language, key), messageId));
         } catch (RuntimeException e) {
             log.warn("Could not even send the apology: {}", e.getMessage());
         }

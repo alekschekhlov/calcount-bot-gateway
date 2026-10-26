@@ -47,7 +47,35 @@ class BarcodeFlowTest extends GatewayTestBase {
         assertThat(buttons.get(0).get("callback_data").asString()).isEqualTo("bw:77:125");
         assertThat(buttons.get(1).get("text").asString()).isEqualTo("100 g");
         assertThat(buttons.get(1).get("callback_data").asString()).isEqualTo("bw:77:100");
+        var other = edit.get("reply_markup").get("inline_keyboard").get(1).get(0);
+        assertThat(other.get("text").asString()).isEqualTo("Other weight");
+        assertThat(other.get("callback_data").asString()).isEqualTo("bo:77");
         wiremock.verify(1, getRequestedFor(urlPathEqualTo("/foods/77")).withQueryParam("userId", equalTo("42")));
+    }
+
+    @Test
+    void otherWeightOpensATypingPromptThatTheTypedReplyAnswers() {
+        assertThat(webhook(Updates.callback(505, "bo:77"))).isEqualTo(200);
+
+        assertThat(sentMessages()).hasSize(1);
+        var prompt = body(sentMessages().get(0));
+        assertThat(prompt.get("text").asString()).contains("Yogur natural (Hacendado)").contains("Product #77")
+                .contains("Type the weight in grams");
+        assertThat(prompt.get("reply_markup").get("force_reply").asBoolean()).isTrue();
+        assertThat(prompt.get("reply_parameters").get("message_id").asLong()).isEqualTo(505);
+        // The user types in the reply box Telegram opened: that reply is a weight for product 77.
+        webhook(Updates.reply(506, "35", prompt.get("text").asString()));
+        assertThat(published(506).get("food_id").asLong()).isEqualTo(77);
+        assertThat(published(506).get("grams").asDouble()).isEqualTo(35.0);
+    }
+
+    @Test
+    void theProductMarkerIsRecognisedInEveryLanguage() {
+        webhook(Updates.reply(507, "40 g", "Yogur\nПродукт #77\nНапишите вес"));
+        webhook(Updates.reply(508, "41 g", "Yogur\nProducto #77\nEscribe el peso"));
+
+        assertThat(published(507).get("grams").asDouble()).isEqualTo(40.0);
+        assertThat(published(508).get("grams").asDouble()).isEqualTo(41.0);
     }
 
     @Test

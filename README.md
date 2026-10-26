@@ -13,7 +13,7 @@ state, so it scales horizontally. Spec: `../spec.md` (bot-gateway, Barcode flow,
 | Text naming a food | `kind: text` → worker → Claude → logged at once |
 | Photo | The largest size is downloaded and scanned with ZXing. A barcode → `kind: barcode`; otherwise `kind: photo` (Claude) |
 | Text with a barcode | `kind: barcode`, `text` = the rest (`150 g`, `one cup`). Alone: the product is offered; with a quantity: logged at once |
-| Button `bp:` / `bw:` / `ba:` | The barcode flow: pick a product, pick a weight, or "not this product" |
+| Button `bp:` / `bw:` / `bo:` / `ba:` | The barcode flow: pick a product, pick a weight, type another weight, or "not this product" |
 | Reply to the weight prompt (`Product #77`) | `kind: log_food` with the typed weight |
 | `meals.results.v1` | Rendered in the user's language and sent once (food-service remembers sent replies) |
 

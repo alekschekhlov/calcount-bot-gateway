@@ -35,7 +35,7 @@ class MessagesTest {
 
     @Test
     void everyLanguageHasTheSameKeys() {
-        for (String key : new String[] {"help", "start", "today.entry", "saved.line", "choose.line", "weight.prompt",
+        for (String key : new String[] {"help", "start", "today.entry", "saved.line", "choose.line", "weight.prompt", "weight.other", "weight.ask",
                 "error.validation_failed", "label.prompt", "unsupported"}) {
             for (String lang : new String[] {"en", "ru", "es"}) {
                 assertThat(messages.get(lang, key, "a", "b", "c", "d", "e", "f", "g", "h", "i")).as(lang + "/" + key)

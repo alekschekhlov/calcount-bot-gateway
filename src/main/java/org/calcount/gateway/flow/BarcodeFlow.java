@@ -44,7 +44,7 @@ import org.springframework.stereotype.Component;
 public class BarcodeFlow {
 
     private static final Logger log = LoggerFactory.getLogger(BarcodeFlow.class);
-    private static final Pattern PRODUCT_MARKER = Pattern.compile("Product #(\\d+)");
+    private static final Pattern PRODUCT_MARKER = Pattern.compile("(?:Product|Producto|Продукт) #(\\d+)");
     private static final String OVERRIDE_MARKER = "[override]";
     private static final BigDecimal HUNDRED = new BigDecimal("100");
 
@@ -82,6 +82,7 @@ public class BarcodeFlow {
         try {
             switch (parts[0]) {
                 case "bp" -> pick(callback, ctx, Long.parseLong(parts[1]));
+                case "bo" -> otherWeight(callback, ctx, Long.parseLong(parts[1]));
                 case "bw" -> weight(callback, ctx, Long.parseLong(parts[1]), new BigDecimal(parts[2]));
                 case "ba" -> addProduct(callback, ctx, parts[1]);
                 default -> telegram.answerCallbackQuery(callback.id(), null);
@@ -94,7 +95,7 @@ public class BarcodeFlow {
 
     /**
      * {@code bp:<food_id>}: a product was picked. Edits the message into the weight prompt with a button
-     * for one serving (only if the product has a serving size) and for 100 g. If the product is gone or
+     * for one serving (only if the product has a serving size), for 100 g and for "Other weight". If the product is gone or
      * not visible to the user the message says so.
      */
     private void pick(IncomingUpdate.Callback callback, Ctx ctx, long foodId) {
@@ -111,9 +112,31 @@ public class BarcodeFlow {
                     "bw:" + foodId + ":" + product.servingG().stripTrailingZeros().toPlainString()));
         }
         buttons.add(new Keyboard.Button(messages.get(ctx.lang(), "weight.hundred"), "bw:" + foodId + ":100"));
-        String name = product.brand() == null ? product.name() : product.name() + " (" + product.brand() + ")";
+        String name = displayName(product);
         telegram.editMessageText(ctx.chatId(), ctx.messageId(),
-                messages.get(ctx.lang(), "weight.prompt", name, foodId), new Keyboard(List.of(buttons)));
+                messages.get(ctx.lang(), "weight.prompt", name, foodId),
+                new Keyboard(List.of(buttons,
+                        List.of(new Keyboard.Button(messages.get(ctx.lang(), "weight.other"), "bo:" + foodId)))));
+    }
+
+    private static String displayName(Food product) {
+        return product.brand() == null ? product.name() : product.name() + " (" + product.brand() + ")";
+    }
+
+    /**
+     * {@code bo:<food_id>}: "Other weight". An edited message cannot carry a ForceReply, so a new message is
+     * sent that makes the client open the input as a reply; it carries the {@code Product #<food_id>} marker
+     * that {@link #onReply} reads back.
+     */
+    private void otherWeight(IncomingUpdate.Callback callback, Ctx ctx, long foodId) {
+        telegram.answerCallbackQuery(callback.id(), null);
+        var found = food.food(foodId, ctx.user().id(), ctx.lang());
+        if (found.isEmpty()) {
+            telegram.editMessageText(ctx.chatId(), ctx.messageId(), messages.get(ctx.lang(), "weight.gone"), null);
+            return;
+        }
+        telegram.sendMessage(OutgoingMessage.forceReply(ctx.chatId(),
+                messages.get(ctx.lang(), "weight.ask", displayName(found.get()), foodId), ctx.messageId()));
     }
 
     /**

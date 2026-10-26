@@ -117,7 +117,7 @@ public class TelegramClient {
             }).retrieve().body(byte[].class);
             return Optional.ofNullable(bytes);
         } catch (ResourceAccessException | HttpServerErrorException e) {
-            throw new TelegramUnavailableException("Could not download the file", e);
+            throw new TelegramUnavailableException("Could not download the file: " + why(e), e);
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().value() == 429) {
                 throw new TelegramUnavailableException("Telegram asked to slow down", e);
@@ -164,6 +164,19 @@ public class TelegramClient {
         }
     }
 
+    /** What went wrong, for logs: the status or the root cause, with the bot token (part of every URL) hidden. */
+    private String why(Exception e) {
+        if (e instanceof HttpServerErrorException server) {
+            return server.getStatusCode().toString();
+        }
+        Throwable root = e;
+        while (root.getCause() != null) {
+            root = root.getCause();
+        }
+        String text = root.getClass().getSimpleName() + ": " + root.getMessage();
+        return token == null || token.isBlank() ? text : text.replace(token, "***");
+    }
+
     private JsonNode call(String method, Map<String, Object> body) {
         return post(client, method, body);
     }
@@ -176,7 +189,7 @@ public class TelegramClient {
                     .retrieve().body(JsonNode.class);
             return response == null ? MAPPER.createObjectNode() : response;
         } catch (ResourceAccessException | HttpServerErrorException e) {
-            throw new TelegramUnavailableException("Telegram " + method + " did not answer", e);
+            throw new TelegramUnavailableException("Telegram " + method + " did not answer: " + why(e), e);
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().value() == 429) {
                 throw new TelegramUnavailableException("Telegram asked to slow down on " + method, e);

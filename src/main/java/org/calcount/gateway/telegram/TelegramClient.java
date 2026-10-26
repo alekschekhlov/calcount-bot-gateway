@@ -20,6 +20,10 @@ import tools.jackson.databind.JsonNode;
 /**
  * The Telegram Bot API over RestClient: the few methods the bot needs, no library. Telegram has no
  * idempotency key, so duplicates are contained in the callers (see ResultSender).
+ *
+ * <p>Errors: no answer, a 5xx or a 429 throw {@link TelegramUnavailableException} (worth retrying); any
+ * other 4xx throws {@link TelegramRejectedException}. Calls time out after 10 seconds (connect 3 s);
+ * {@code getUpdates} after 40.
  */
 @Component
 public class TelegramClient {
@@ -46,11 +50,17 @@ public class TelegramClient {
         return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
     }
 
+    /** Shows a status such as {@code typing} in the chat for a few seconds. */
     public void sendChatAction(long chatId, String action) {
         call("sendChatAction", Map.of("chat_id", chatId, "action", action));
     }
 
-    /** Returns the id of the sent message. */
+    /**
+     * Sends a text message, as a reply when {@code replyToMessageId} is set (it is sent even if the original is
+     * gone), with the keyboard or the ForceReply markup if any.
+     *
+     * @return the id of the sent message
+     */
     public long sendMessage(OutgoingMessage message) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("chat_id", message.chatId());
@@ -64,6 +74,7 @@ public class TelegramClient {
         return response.path("result").path("message_id").asLong();
     }
 
+    /** Replaces the text of a bot message; a null keyboard removes its buttons. */
     public void editMessageText(long chatId, long messageId, String text, Keyboard keyboard) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("chat_id", chatId);
@@ -73,6 +84,7 @@ public class TelegramClient {
         call("editMessageText", body);
     }
 
+    /** Acknowledges a button tap; {@code text} (nullable) is shown to the user as a short notice. */
     public void answerCallbackQuery(String callbackQueryId, String text) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("callback_query_id", callbackQueryId);
@@ -82,7 +94,12 @@ public class TelegramClient {
         call("answerCallbackQuery", body);
     }
 
-    /** The bytes of a file the user sent (a photo), or empty when Telegram does not have it. */
+    /**
+     * Downloads a file the user sent: {@code getFile}, then the file from the Bot API file endpoint.
+     *
+     * @return the bytes, or empty when Telegram does not have the file
+     * @throws TelegramUnavailableException on timeout, 5xx or 429
+     */
     public Optional<byte[]> downloadFile(String fileId) {
         JsonNode file = call("getFile", Map.of("file_id", fileId));
         String path = file.path("result").path("file_path").asString("");
@@ -109,16 +126,23 @@ public class TelegramClient {
         }
     }
 
+    /** Registers {@code url} with {@code secret} as the secret token; only message and callback_query updates are sent. */
     public void setWebhook(String url, String secret) {
         call("setWebhook", Map.of("url", url, "secret_token", secret,
                 "allowed_updates", List.of("message", "callback_query")));
     }
 
+    /** Removes the webhook, keeping pending updates; needed before {@code getUpdates} works. */
     public void deleteWebhook() {
         call("deleteWebhook", Map.of("drop_pending_updates", false));
     }
 
-    /** Long polling, for the local profile: waits up to timeoutSeconds for new updates. */
+    /**
+     * Long polling, for the local profile: waits up to {@code timeoutSeconds} for new updates.
+     *
+     * @param offset id of the first update wanted (last handled update_id + 1); confirms the earlier ones
+     * @return the raw Updates, empty after a quiet poll
+     */
     public List<JsonNode> getUpdates(long offset, int timeoutSeconds) {
         JsonNode response = post(longPollClient, "getUpdates", Map.of("offset", offset, "timeout", timeoutSeconds,
                 "allowed_updates", List.of("message", "callback_query")));
@@ -127,6 +151,7 @@ public class TelegramClient {
         return updates;
     }
 
+    /** Adds {@code reply_markup}: inline buttons, else force_reply, else none. */
     private static void markup(Map<String, Object> body, Keyboard keyboard, boolean forceReply) {
         if (keyboard != null) {
             List<List<Map<String, String>>> rows = new ArrayList<>();

@@ -25,6 +25,9 @@ import org.springframework.stereotype.Component;
 /**
  * Commands are answered at once, through food-service, without Kafka and without Claude.
  * PUT and DELETE are idempotent by method; /undo and /edit carry the message as their Idempotency-Key.
+ *
+ * <p>Commands: /start /help /tz /lang /country /today /stats /usage /del /undo /edit. The recipe,
+ * override, admin and sharing commands answer "not available yet" until those flows exist.
  */
 @Component
 public class CommandHandler {
@@ -43,7 +46,17 @@ public class CommandHandler {
         this.messages = messages;
     }
 
-    /** @param text the whole message, starting with "/" */
+    /**
+     * Runs one command. A {@code @botname} suffix is dropped and the name is case-insensitive; arguments
+     * are the rest of the line. Bad arguments are answered with the usage text. A 404 from food-service
+     * on /undo or /edit is answered as "nothing to undo" or "not found".
+     *
+     * @param ctx  who wrote and where
+     * @param text the whole message, starting with "/"
+     * @throws org.calcount.gateway.food.FoodServiceRejectedException for a rejection that is not a
+     *         not-found of /undo or /edit
+     * @throws org.calcount.gateway.food.FoodServiceUnavailableException if food-service is down
+     */
     public void handle(Ctx ctx, String text) {
         String[] parts = text.trim().split("\\s+", 2);
         String command = parts[0].substring(1).toLowerCase(Locale.ROOT);
@@ -96,6 +109,7 @@ public class CommandHandler {
         responder.replyText(ctx, messages.get(updated.language(), "lang.ok"));
     }
 
+    /** /country XX: two letters, upper-cased. */
     private void country(Ctx ctx, String iso) {
         String code = iso.toUpperCase(Locale.ROOT);
         if (iso.isEmpty()) {
@@ -132,6 +146,7 @@ public class CommandHandler {
         responder.replyText(ctx, text.toString());
     }
 
+    /** /stats N: daily totals of the last N days (default 7, at most 31) in the user's time zone. */
     private void stats(Ctx ctx, String args) {
         int days = DEFAULT_DAYS;
         if (!args.isEmpty()) {
@@ -157,6 +172,7 @@ public class CommandHandler {
         responder.replyText(ctx, text.toString());
     }
 
+    /** /usage: Claude requests and tokens today and this month (in the user's time zone). */
     private void usage(Ctx ctx) {
         LocalDate today = LocalDate.now(ZoneId.of(ctx.user().timezone()));
         List<UsageRow> rows = food.usage(ctx.user().id(), today.withDayOfMonth(1), today);
@@ -201,6 +217,7 @@ public class CommandHandler {
         }
     }
 
+    /** /edit id grams: the weight is read as in a typed reply ("180", "180 g"). */
     private void edit(Ctx ctx, String args) {
         String[] parts = args.split("\\s+", 2);
         Long id = parseId(parts[0]);

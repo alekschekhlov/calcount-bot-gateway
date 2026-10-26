@@ -15,8 +15,14 @@ public class Messages {
     }
 
     /**
-     * Numbers are turned into plain text before formatting: MessageFormat would otherwise group them by
+     * Looks up a message and formats it. Numbers are turned into plain text before formatting: MessageFormat would otherwise group them by
      * locale ("#9,812"), and an entry id the user copies into /edit must be exactly what is stored.
+     *
+     * @param language ru, es or en; null or an unknown language gives English (messages.properties)
+     * @param key      the message key
+     * @param args     {@link java.text.MessageFormat} arguments
+     * @return the formatted text
+     * @throws org.springframework.context.NoSuchMessageException if the key is missing
      */
     public String get(String language, String key, Object... args) {
         Object[] plain = new Object[args.length];

@@ -8,7 +8,11 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
-/** Registers the webhook at start (setWebhook is idempotent by nature). Skipped when no URL is configured. */
+/**
+ * Registers the webhook at start (setWebhook is idempotent by nature), with the configured secret and only
+ * the {@code message} and {@code callback_query} update types. Skipped when no URL is configured. Active
+ * in every profile except {@code local}, which uses long polling instead ({@code LongPollingRunner}).
+ */
 @Component
 @Profile("!local")
 class WebhookRegistrar implements ApplicationRunner {
@@ -23,6 +27,7 @@ class WebhookRegistrar implements ApplicationRunner {
         this.properties = properties;
     }
 
+    /** A failure is logged, not thrown: the pod must stay up and the next start registers again. */
     @Override
     public void run(ApplicationArguments args) {
         var config = properties.telegram();

@@ -30,7 +30,13 @@ public class PhotoBarcodeReader {
         HINTS.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
     }
 
-    /** The barcode digits, or empty when the photo has none (or is not an image). */
+    /**
+     * Decodes EAN-13, EAN-8 or UPC-A from an image, trying hard (slower, more tolerant of blur and angle).
+     * The decoded text must also pass {@link BarcodeDetector#isValid}.
+     *
+     * @param image the encoded image bytes (JPEG, PNG...), may be null or empty
+     * @return the barcode digits, or empty when the photo has none, is not an image, or fails validation
+     */
     public Optional<String> read(byte[] image) {
         if (image == null || image.length == 0) {
             return Optional.empty();

@@ -32,6 +32,15 @@ public class ResultRenderer {
         this.messages = messages;
     }
 
+    /**
+     * Renders by {@code status}: saved and partial list the items and day totals; failed maps the error
+     * code to a message; choose_product and label_saved list the products with one button each
+     * ({@code bp:<food_id>}, plus {@code ba:<barcode>} "Not this product"); needs_label_photo asks for a
+     * label photo with ForceReply. Any other status is "unsupported" (recipe_draft) or a generic error.
+     *
+     * @param result the result; its {@code language} picks the language
+     * @return text, optional buttons and the ForceReply flag
+     */
     public Rendered render(MealResult result) {
         String lang = result.language();
         return switch (result.status()) {
@@ -47,6 +56,7 @@ public class ResultRenderer {
         };
     }
 
+    /** One line per item (an entry, or "not found"), a hint about /edit for the first assumed weight, then the day totals. */
     private String saved(String lang, MealResult result) {
         StringBuilder text = new StringBuilder(messages.get(lang, "saved.title"));
         Long firstAssumed = null;
@@ -95,7 +105,11 @@ public class ResultRenderer {
         return messages.get(lang, "error." + ("unknown".equals(code) ? "internal" : code));
     }
 
-    /** The product(s) found for a barcode, one button each; nothing is logged until a weight is picked. */
+    /**
+     * The product(s) found for a barcode, one button each ({@code bp:<food_id>}, name clipped to 40
+     * characters because the button is narrow) and a last "Not this product" button
+     * ({@code ba:<barcode>}); nothing is logged until a weight is picked.
+     */
     private Rendered choose(String lang, ProductChoice choice, String intro) {
         StringBuilder text = new StringBuilder();
         if (intro != null) {

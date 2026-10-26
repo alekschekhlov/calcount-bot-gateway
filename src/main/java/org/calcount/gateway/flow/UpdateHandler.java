@@ -32,6 +32,8 @@ import tools.jackson.databind.JsonNode;
  * continues the barcode flow, everything else is classified (text, photo or barcode) and published to
  * Kafka. A failed publish is thrown, so the webhook answers 500 and Telegram delivers the update again;
  * the deterministic request_id makes that harmless.
+ *
+ * <p>Called from {@code WebhookController} (webhook) and {@code LongPollingRunner} (profile {@code local}).
  */
 @Component
 public class UpdateHandler {
@@ -61,7 +63,14 @@ public class UpdateHandler {
         this.messages = messages;
     }
 
-    /** @throws PublishFailedException Kafka did not acknowledge: answer 500 so Telegram retries */
+    /**
+     * Handles one raw Telegram Update. Updates the bot does not use (not a private-chat message or button
+     * tap, or from a bot) are ignored. Failures of food-service or Telegram are answered to the user with
+     * an apology and do not propagate. Clears the logging MDC when done.
+     *
+     * @param rawUpdate the Update JSON as received
+     * @throws PublishFailedException Kafka did not acknowledge: answer 500 so Telegram retries
+     */
     public void handle(JsonNode rawUpdate) {
         Optional<IncomingUpdate> update = UpdateParser.parse(rawUpdate);
         if (update.isEmpty()) {
@@ -116,7 +125,10 @@ public class UpdateHandler {
         return food.resolveIdentity("telegram", String.valueOf(telegramUserId), supportedLanguage(languageCode));
     }
 
-    /** "es-ES" -> es; a language the bot does not speak -> ru (the default). */
+    /**
+     * Maps a Telegram {@code language_code} to a bot language: "es-ES" gives es; null or a language the
+     * bot does not speak (anything but ru, es, en) gives ru, the default.
+     */
     static String supportedLanguage(String languageCode) {
         if (languageCode == null) {
             return DEFAULT_LANGUAGE;
@@ -126,7 +138,9 @@ public class UpdateHandler {
     }
 
     /**
-     * Text, a photo, or a barcode in either. A barcode is checked in the gateway (GS1 check digit, ZXing
+     * Classifies a non-command message into the request to publish: a photo is scanned for a barcode
+     * (found: {@code barcode}, caption as the rest; otherwise {@code photo}); text with a valid barcode
+     * is {@code barcode}; anything else is {@code text}. Text, a photo, or a barcode in either. A barcode is checked in the gateway (GS1 check digit, ZXing
      * on photos); what is next to it (a quantity, other words) travels along as text.
      */
     private MealRequest classify(Ctx ctx, IncomingUpdate.Message message) {

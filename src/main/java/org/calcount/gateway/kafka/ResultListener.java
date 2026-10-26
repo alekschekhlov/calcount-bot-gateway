@@ -23,6 +23,11 @@ class ResultListener {
         this.mapper = mapper;
     }
 
+    /**
+     * Parses one result and hands it to {@link ResultSender}. The {@code request_id} is put in the logging
+     * MDC meanwhile. An unreadable payload throws and is dropped by {@code KafkaConsumerConfig}; a send
+     * failure is retried there. The offset is committed per record after this returns.
+     */
     @KafkaListener(topics = Topics.MEALS_RESULTS, groupId = "bot-gateway")
     void onResult(ConsumerRecord<String, String> record) {
         MealResult result = mapper.readValue(record.value(), MealResult.class);

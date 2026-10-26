@@ -35,6 +35,16 @@ public class ResultSender {
         this.metrics = metrics;
     }
 
+    /**
+     * Sends the reply for a result unless it was sent already. A reply Telegram refuses (user blocked the
+     * bot, chat deleted) is counted and still marked as sent, because retrying would loop for ever.
+     *
+     * @param result the worker's result; {@code client.chat_id} is the chat and
+     *               {@code client.reply_to_message_id} (optional, ignored if not a number) the message to reply to
+     * @throws org.calcount.gateway.food.FoodServiceUnavailableException if food-service cannot be asked or told
+     * @throws org.calcount.gateway.telegram.TelegramUnavailableException if Telegram is down or throttling;
+     *         both are retried by the Kafka error handler
+     */
     public void send(MealResult result) {
         if (food.replySent(result.requestId())) {
             metrics.counter("gateway.replies", "outcome", "duplicate").increment();
@@ -55,6 +65,7 @@ public class ResultSender {
         food.markReplySent(result.requestId());
     }
 
+    /** The id as a number, or null when absent or not numeric. */
     private static Long parse(String id) {
         try {
             return id == null ? null : Long.parseLong(id);

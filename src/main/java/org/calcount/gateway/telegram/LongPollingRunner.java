@@ -12,8 +12,13 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The local profile: a cluster on a laptop has no public HTTPS address, so Telegram cannot call a webhook.
- * Long polling with a single replica feeds the same handler.
+ * Active only in profile {@code local} (the webhook side, {@code WebhookRegistrar}, is {@code !local}): a
+ * cluster on a laptop has no public HTTPS address, so Telegram cannot call a webhook. After start it
+ * deletes any webhook (a webhook and {@code getUpdates} exclude each other) and polls
+ * {@code getUpdates} with a 30 second timeout on a virtual thread, feeding the same {@link UpdateHandler}.
+ * Run a single replica: two pollers would split or fight over the updates. The offset is kept in memory
+ * only, so a restart can redeliver the last updates, which the deterministic request_id absorbs. A
+ * failing update is logged and skipped (the webhook's 500 retry does not exist here).
  */
 @Component
 @Profile("local")
@@ -31,11 +36,13 @@ class LongPollingRunner {
         this.handler = handler;
     }
 
+    /** Starts the polling thread once the application is ready. */
     @EventListener(ApplicationReadyEvent.class)
     void start() {
         Thread.ofVirtual().name("telegram-long-polling").start(this::poll);
     }
 
+    /** Stops the loop; it ends after the current poll returns. */
     @EventListener(ContextClosedEvent.class)
     void stop() {
         running = false;

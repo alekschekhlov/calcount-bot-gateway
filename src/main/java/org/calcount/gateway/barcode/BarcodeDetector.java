@@ -11,7 +11,12 @@ import java.util.regex.Pattern;
  */
 public final class BarcodeDetector {
 
-    /** What was found, and the rest of the message (a quantity, other words, or empty). */
+    /**
+     * What was found.
+     *
+     * @param barcode the digits
+     * @param rest    the rest of the message (a quantity, other words, or empty), never null
+     */
     public record Found(String barcode, String rest) {}
 
     private static final Pattern NUMBER = Pattern.compile("(?<!\\d)\\d{8,14}(?!\\d)");
@@ -19,7 +24,15 @@ public final class BarcodeDetector {
 
     private BarcodeDetector() {}
 
-    /** The first valid barcode in the text, with everything else as the rest. */
+    /**
+     * The first valid barcode in the text, with everything else as the rest. Only a standalone run of 8 to
+     * 14 digits is a candidate (a longer number is not cut up); candidates that fail {@link #isValid} are
+     * skipped.
+     *
+     * @param text the message or caption, may be null
+     * @return the barcode and the rest of the text (whitespace collapsed, edge punctuation trimmed, maybe
+     *         empty), or empty if there is none
+     */
     public static Optional<Found> find(String text) {
         if (text == null) {
             return Optional.empty();
@@ -34,7 +47,13 @@ public final class BarcodeDetector {
         return Optional.empty();
     }
 
-    /** EAN-8, UPC-A (12), EAN-13 and GTIN-14: digits only, GS1 mod-10 check digit. */
+    /**
+     * Whether the string is an EAN-8, UPC-A (12), EAN-13 or GTIN-14: digits only, one of those lengths and a
+     * correct GS1 mod-10 check digit.
+     *
+     * @param digits the candidate, may be null
+     * @return true if valid; false otherwise (never throws)
+     */
     public static boolean isValid(String digits) {
         if (digits == null || !LENGTHS.contains(digits.length()) || !digits.chars().allMatch(Character::isDigit)) {
             return false;

@@ -15,7 +15,13 @@ public final class WeightText {
 
     private WeightText() {}
 
-    /** The grams (more than 0, at most 5000), or null. */
+    /**
+     * Accepts a number of up to 4 digits and 2 decimals (dot or comma), optionally followed by a unit
+     * (g, gr, gram(s), gramo(s), г, гр, грамм...). Surrounding punctuation is ignored.
+     *
+     * @param text the typed text, may be null
+     * @return the grams rounded to one decimal (more than 0, at most 5000), or null if it is not a weight
+     */
     public static BigDecimal parse(String text) {
         if (text == null) {
             return null;

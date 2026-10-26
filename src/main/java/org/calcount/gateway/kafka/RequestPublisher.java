@@ -30,6 +30,14 @@ public class RequestPublisher {
         this.mapper = mapper;
     }
 
+    /**
+     * Sends the request to {@code meals.requests.v1} with the {@code request_id} and schema-version headers,
+     * and blocks up to 10 seconds for the broker's acknowledgement.
+     *
+     * @param request the request; its user id is the record key
+     * @throws PublishFailedException if the broker did not acknowledge in time, the send failed, or the
+     *                                thread was interrupted (interrupt flag is restored)
+     */
     public void publish(MealRequest request) {
         var record = new ProducerRecord<>(Topics.MEALS_REQUESTS, String.valueOf(request.user().id()),
                 mapper.writeValueAsString(request));

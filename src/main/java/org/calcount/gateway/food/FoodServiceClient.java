@@ -46,30 +46,38 @@ public class FoodServiceClient {
         this.client = RestClient.builder().baseUrl(properties.foodService().baseUrl()).requestFactory(factory).build();
     }
 
-    /** Get or create the user behind a client account; the language only applies when it is created. */
+    /**
+     * Get or create the user behind a client account ({@code PUT /identities/{provider}/{id}}); the
+     * language only applies when it is created.
+     */
     public UserInfo resolveIdentity(String provider, String externalId, String language) {
         return call(() -> client.put().uri("/identities/{provider}/{id}", provider, externalId)
                 .body(new IdentityRequest(null, language)).retrieve().body(UserInfo.class));
     }
 
+    /** Replaces the user's mutable state ({@code PUT /users/{id}}). */
     public UserInfo updateUser(long userId, UserUpdate update) {
         return call(() -> client.put().uri("/users/{id}", userId).body(update).retrieve().body(UserInfo.class));
     }
 
+    /** Today's entries and totals, today in the user's time zone ({@code GET /stats/day}). */
     public Day day(long userId) {
         return call(() -> client.get().uri("/stats/day?userId={u}", userId).retrieve().body(Day.class));
     }
 
+    /** Daily totals from {@code from} to {@code to}, both inclusive ({@code GET /stats/range}). */
     public List<Totals> range(long userId, LocalDate from, LocalDate to) {
         return call(() -> client.get().uri("/stats/range?userId={u}&from={f}&to={t}", userId, from, to)
                 .retrieve().body(new ParameterizedTypeReference<List<Totals>>() {}));
     }
 
+    /** Claude token usage per day and model ({@code GET /users/{id}/usage}). */
     public List<UsageRow> usage(long userId, LocalDate from, LocalDate to) {
         return call(() -> client.get().uri("/users/{u}/usage?from={f}&to={t}", userId, from, to)
                 .retrieve().body(new ParameterizedTypeReference<List<UsageRow>>() {}));
     }
 
+    /** Deletes one of the user's entries ({@code DELETE /entries/{id}}). */
     public void deleteEntry(long entryId, long userId) {
         call(() -> client.delete().uri("/entries/{id}?userId={u}", entryId, userId).retrieve().toBodilessEntity());
     }
@@ -80,6 +88,7 @@ public class FoodServiceClient {
                 .retrieve().body(Change.class));
     }
 
+    /** Corrects the weight of an entry once per key ({@code PATCH /entries/{id}}). */
     public Change edit(long entryId, long userId, BigDecimal grams, String idempotencyKey) {
         return call(() -> client.patch().uri("/entries/{id}", entryId).header(KEY, idempotencyKey)
                 .body(new EditRequest(userId, grams)).retrieve().body(Change.class));
@@ -98,15 +107,21 @@ public class FoodServiceClient {
         }
     }
 
+    /** Whether the reply to this request was already sent ({@code GET /replies/{id}}). */
     public boolean replySent(UUID requestId) {
         ReplyStatus status = call(() -> client.get().uri("/replies/{id}", requestId).retrieve().body(ReplyStatus.class));
         return status != null && status.sent();
     }
 
+    /** Records that the reply was sent ({@code PUT /replies/{id}}). */
     public void markReplySent(UUID requestId) {
         call(() -> client.put().uri("/replies/{id}", requestId).retrieve().toBodilessEntity());
     }
 
+    /**
+     * Maps HTTP failures: no answer, 5xx, 408, 409 (same key still in progress) and 429 become
+     * {@link FoodServiceUnavailableException}; other 4xx become {@link FoodServiceRejectedException}.
+     */
     private static <T> T call(Supplier<T> request) {
         try {
             return request.get();

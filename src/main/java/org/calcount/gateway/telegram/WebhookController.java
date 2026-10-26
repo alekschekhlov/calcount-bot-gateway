@@ -17,9 +17,25 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The only public endpoint. Telegram sends the secret_token given to setWebhook in a header: a mismatch is
- * 403. 200 means handled (or deliberately ignored); 500 means Kafka did not acknowledge, so Telegram
- * delivers the update again and the deterministic request_id prevents duplicates.
+ * The only public endpoint: {@code POST /telegram/webhook}, called by Telegram with an Update as the JSON
+ * body. Active in every profile, but Telegram only calls it after {@code WebhookRegistrar} (profile
+ * {@code !local}) has registered it with {@code setWebhook}.
+ *
+ * <p>Authentication: Telegram echoes the {@code secret_token} given to {@code setWebhook} in the
+ * {@code X-Telegram-Bot-Api-Secret-Token} header. It is compared in constant time.
+ *
+ * <p>Responses (no body):
+ * <ul>
+ *   <li>{@code 200}: handled, or deliberately ignored (a group chat, a bot, an update type the bot does
+ *       not use). Also when food-service or Telegram failed and the user was sent an apology: retrying
+ *       would not help.</li>
+ *   <li>{@code 403}: the header is missing or differs from the configured secret, or no secret is
+ *       configured (empty secret refuses everything).</li>
+ *   <li>{@code 500}: Kafka did not acknowledge the request ({@link PublishFailedException}). Telegram
+ *       treats a non-2xx answer as a failed delivery and sends the update again; the deterministic
+ *       {@code request_id} makes the redelivery produce no duplicate. Answering 200 here would lose the
+ *       message.</li>
+ * </ul>
  */
 @RestController
 class WebhookController {
@@ -35,6 +51,13 @@ class WebhookController {
         this.secret = properties.telegram().webhookSecret().getBytes(StandardCharsets.UTF_8);
     }
 
+    /**
+     * Receives one Update.
+     *
+     * @param token  value of the secret header, may be absent
+     * @param update the Telegram Update JSON
+     * @return 200 when handled or ignored; 403 on a missing, wrong or unconfigured secret
+     */
     @PostMapping("/telegram/webhook")
     ResponseEntity<Void> receive(@RequestHeader(name = SECRET_HEADER, required = false) String token,
             @RequestBody JsonNode update) {
@@ -47,6 +70,7 @@ class WebhookController {
         return ResponseEntity.ok().build();
     }
 
+    /** Maps a failed publish to 500 so that Telegram redelivers the update. */
     @ExceptionHandler(PublishFailedException.class)
     ResponseEntity<Void> kafkaDown(PublishFailedException e) {
         log.error("Answering 500 so Telegram retries: {}", e.getMessage());

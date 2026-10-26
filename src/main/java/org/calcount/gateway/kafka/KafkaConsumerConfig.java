@@ -19,6 +19,12 @@ class KafkaConsumerConfig {
 
     private static final Logger log = LoggerFactory.getLogger(KafkaConsumerConfig.class);
 
+    /**
+     * Error handler of the result listener: exponential backoff from 1 s, doubling, capped at 30 s, at
+     * most 5 attempts. When retries run out the result is dropped and counted in
+     * {@code gateway.replies{outcome=dropped}}. Unreadable payloads (JSON, illegal argument, number format)
+     * are never retried, since retrying cannot fix them.
+     */
     @Bean
     DefaultErrorHandler resultErrorHandler(MeterRegistry metrics) {
         var backOff = new ExponentialBackOff(1_000, 2.0);

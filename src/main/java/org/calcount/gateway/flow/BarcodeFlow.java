@@ -24,14 +24,21 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Pick the product, then the weight. No dialogue state is stored: it lives in the buttons
- * (callback_data) and in the text of the bot's own messages ("Product #77").
+ * Pick the product, then the weight. No dialogue state is stored, so any replica can continue the
+ * dialogue: the state lives in the buttons ({@code callback_data}) and in the text of the bot's own
+ * messages (the last line of the weight prompt is {@code Product #<food_id>}, which a typed reply
+ * recovers from the replied-to message).
  *
  * <pre>
  *   bp:&lt;food_id&gt;              pick a product      -> ask for the weight
  *   bw:&lt;food_id&gt;:&lt;grams&gt;     pick a weight       -> publish kind log_food
  *   ba:&lt;barcode&gt;              not this product    -> ask for a photo of the label
  * </pre>
+ *
+ * <p>Telegram caps {@code callback_data} at 64 bytes; every format above fits (ids are longs, a barcode
+ * has at most 14 digits), and {@link Keyboard.Button} rejects anything longer where the buttons are
+ * built. For a callback and for a typed weight {@code request_id} is derived from the message the user
+ * acted on (the one with the buttons, or the typed reply), so a double tap logs one entry.
  */
 @Component
 public class BarcodeFlow {
@@ -60,6 +67,15 @@ public class BarcodeFlow {
         this.properties = properties;
     }
 
+    /**
+     * Handles a tap on an inline button. Data that is not one of the formats above (unknown prefix,
+     * missing or non-numeric part) is logged and the tap is acknowledged without effect, so the button
+     * stops spinning on the user's client.
+     *
+     * @param callback the tap; {@code data} is the {@code callback_data} of the button
+     * @param user     the resolved user
+     * @throws org.calcount.gateway.kafka.PublishFailedException if a weight tap could not be published
+     */
     public void onCallback(IncomingUpdate.Callback callback, UserInfo user) {
         Ctx ctx = new Ctx(user, callback.chatId(), callback.messageId());
         String[] parts = callback.data().split(":");
@@ -76,7 +92,11 @@ public class BarcodeFlow {
         }
     }
 
-    /** A product was picked: ask how much. */
+    /**
+     * {@code bp:<food_id>}: a product was picked. Edits the message into the weight prompt with a button
+     * for one serving (only if the product has a serving size) and for 100 g. If the product is gone or
+     * not visible to the user the message says so.
+     */
     private void pick(IncomingUpdate.Callback callback, Ctx ctx, long foodId) {
         telegram.answerCallbackQuery(callback.id(), null);
         var found = food.food(foodId, ctx.user().id(), ctx.lang());
@@ -96,7 +116,11 @@ public class BarcodeFlow {
                 messages.get(ctx.lang(), "weight.prompt", name, foodId), new Keyboard(List.of(buttons)));
     }
 
-    /** A weight was picked: log it. The message with the buttons is the request, so a double tap is one entry. */
+    /**
+     * {@code bw:<food_id>:<grams>}: a weight was picked. Publishes {@code kind: log_food}; the message
+     * with the buttons is the request, so a double tap is one entry. Nothing is computed here: the
+     * worker computes the nutrients and logs the entry.
+     */
     private void weight(IncomingUpdate.Callback callback, Ctx ctx, long foodId, BigDecimal grams) {
         telegram.answerCallbackQuery(callback.id(), null);
         publisher.publish(requests.logFood(ctx.user(), ctx.chatId(), ctx.messageId(), foodId, grams));
@@ -104,7 +128,12 @@ public class BarcodeFlow {
                 messages.get(ctx.lang(), "weight.chosen", Fmt.grams(grams)), null);
     }
 
-    /** "Not this product": ask for a photo of the nutrition table (a personal copy of the barcode). */
+    /**
+     * {@code ba:<barcode>}: "Not this product". Sends a ForceReply prompt for a photo of the nutrition
+     * table, marked {@code [override]} so the reply is published with {@code override: true} (the reading
+     * becomes the user's personal copy). Answers "not available" while {@code gateway.label-photos-enabled}
+     * is off or the barcode is not valid.
+     */
     private void addProduct(IncomingUpdate.Callback callback, Ctx ctx, String barcode) {
         if (!properties.labelPhotosEnabled() || !BarcodeDetector.isValid(barcode)) {
             telegram.answerCallbackQuery(callback.id(), messages.get(ctx.lang(), "label.disabled"));
@@ -116,8 +145,16 @@ public class BarcodeFlow {
     }
 
     /**
-     * A reply to one of the bot's messages. Returns true when it was an answer to the weight prompt (or a
-     * label photo) and has been handled; false when it is an ordinary message.
+     * A reply to one of the bot's messages. A text reply to a weight prompt ({@code Product #<food_id>})
+     * is read as grams and published as {@code kind: log_food}; text that is not a weight gets
+     * "Send the weight in grams". A photo reply to a label prompt is published as {@code label_photo}
+     * (only while label photos are enabled).
+     *
+     * @param ctx     who wrote, where, and the id of the reply (the {@code request_id} source)
+     * @param message the incoming message
+     * @return true when it answered one of the prompts and has been handled; false when it is an
+     *         ordinary message that the caller must classify
+     * @throws org.calcount.gateway.kafka.PublishFailedException if the request could not be published
      */
     public boolean onReply(Ctx ctx, IncomingUpdate.Message message) {
         IncomingUpdate.ReplyTo replyTo = message.replyTo();

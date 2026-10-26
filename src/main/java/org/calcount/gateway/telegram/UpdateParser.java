@@ -10,6 +10,11 @@ public final class UpdateParser {
 
     private UpdateParser() {}
 
+    /**
+     * @param update the raw Update, may be null
+     * @return the message or button tap, or empty for anything else: a missing {@code update_id}, another
+     *         update type, a chat that is not private, a sender that is a bot, or a button without data
+     */
     public static Optional<IncomingUpdate> parse(JsonNode update) {
         if (update == null || !update.has("update_id")) {
             return Optional.empty();
